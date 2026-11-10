@@ -1,0 +1,61 @@
+<section class="page-header">
+  <div>
+    <h1>Reports</h1>
+    <p>Generate and review POC reports</p>
+  </div>
+</section>
+
+<div class="reports-submenu" role="toolbar" aria-label="Report actions">
+  <button type="button" class="btn btn-primary" [disabled]="generating || isDateInvalid" (click)="startReportGeneration()">
+    <i class="bi" [class.bi-play-fill]="!generating" [class.bi-hourglass-split]="generating"></i>
+    {{ generating ? 'Generating…' : 'Start report generation' }}
+  </button>
+
+  <div class="report-date-filter">
+    <label class="visually-hidden" for="report-date-filter">Report date</label>
+    <input id="report-date-filter" type="text" class="report-date-filter__input" placeholder="YYYY-MM-DD"
+      autocomplete="off" [class.is-invalid]="isDateInvalid"
+      [ngModel]="dateFilter" (ngModelChange)="onDateInput($event)" (keydown.enter)="calendarOpen = false">
+    @if (dateFilter) {
+      <button type="button" class="report-date-filter__action report-date-filter__clear" aria-label="Clear date" title="Clear date"
+        (click)="clearDate()"><i class="bi bi-x"></i></button>
+    }
+    <button type="button" class="report-date-filter__action report-date-filter__toggle" aria-label="Open calendar" title="Open calendar"
+      [attr.aria-expanded]="calendarOpen" (click)="toggleCalendar()">📅</button>
+
+    @if (calendarOpen) {
+      <div class="report-calendar" role="dialog" aria-label="Choose date">
+        <div class="report-calendar__header">
+          <button type="button" class="report-calendar__nav" aria-label="Previous month" (click)="changeMonth(-1)"><i class="bi bi-chevron-left"></i></button>
+          <span class="report-calendar__title">{{ monthLabel }}</span>
+          <button type="button" class="report-calendar__nav" aria-label="Next month" (click)="changeMonth(1)"><i class="bi bi-chevron-right"></i></button>
+        </div>
+        <div class="report-calendar__grid">
+          @for (wd of weekdays; track wd) {
+            <span class="report-calendar__weekday">{{ wd }}</span>
+          }
+          @for (day of calendarDays; track day.iso) {
+            <button type="button" class="report-calendar__day"
+              [class.is-outside]="!day.inMonth" [class.is-today]="day.isToday" [class.is-selected]="day.iso === dateFilter"
+              [attr.aria-label]="day.iso" (click)="selectDay(day)">{{ day.date.getDate() }}</button>
+          }
+        </div>
+        <div class="report-calendar__footer">
+          <button type="button" class="link-button" (click)="selectToday()">Today</button>
+          <button type="button" class="link-button" (click)="clearDate()">Clear</button>
+        </div>
+      </div>
+    }
+  </div>
+</div>
+
+@if (isDateInvalid) {
+  <p class="reports-message reports-message--error">Enter a valid date in YYYY-MM-DD format.</p>
+} @else if (lastGeneratedFor && !generating) {
+  <p class="reports-message">Report generation started for {{ lastGeneratedFor }}.</p>
+}
+
+<div class="panel" style="margin:1.5rem;padding:2rem;text-align:center;color:var(--text-muted,#888);">
+  <i class="bi bi-file-earmark-bar-graph" style="font-size:3rem;"></i>
+  <p style="margin-top:1rem;">Reports — coming soon</p>
+</div>

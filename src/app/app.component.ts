@@ -15,6 +15,7 @@ import { PocHowToComponent } from './views/pochowto/pochowto.component';
 import { BenchTrainingsComponent } from './views/bench-trainings/bench-trainings.component';
 import { SprintRetrosComponent } from './views/sprint-retros/sprint-retros.component';
 import { ReachoutComponent } from './views/reachout/reachout.component';
+import { ReportsComponent } from './views/reports/reports.component';
 
 export interface StubView {
   heading: string;
@@ -39,6 +40,7 @@ export interface StubView {
     BenchTrainingsComponent,
     SprintRetrosComponent,
     ReachoutComponent,
+    ReportsComponent,
   ],
   templateUrl: './app.component.html',
   styleUrl: './app.component.css',
@@ -91,7 +93,6 @@ export class AppComponent {
 
   readonly stubViews: Record<string, StubView> = {
     initiatives: { heading: 'Initiatives', subtitle: 'Track team initiatives and improvement drives', icon: 'bi-kanban', label: 'Initiatives' },
-    reports: { heading: 'Reports', subtitle: 'Generate and review POC reports', icon: 'bi-file-earmark-bar-graph', label: 'Reports' },
     resourcetracking: { heading: 'Resource tracking', subtitle: 'Monitor resource allocation and utilisation', icon: 'bi-people', label: 'Resource tracking' },
     announcements: { heading: 'Announcements', subtitle: 'Team announcements and updates', icon: 'bi-megaphone', label: 'Announcements' },
     settings: { heading: 'Settings', subtitle: 'Manage dashboard preferences', icon: 'bi-gear', label: 'Settings' },
