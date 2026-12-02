@@ -1,0 +1,262 @@
+<section class="page-header">
+  <div>
+    <h1>Reports</h1>
+    <p>Save and review POC reports</p>
+  </div>
+</section>
+
+<div class="reports-submenu" role="toolbar" aria-label="Report actions">
+  <button type="button" class="btn btn-primary" [disabled]="!hasSelectedGroup || isDateInvalid || !!editingChart || reportLoadFailed" (click)="saveReport()">
+    <i class="bi bi-save" aria-hidden="true"></i>
+    {{ isEditingReport ? 'Update report' : 'Save report' }}
+  </button>
+
+  <div class="report-date-filter">
+    <label class="visually-hidden" for="report-date-filter">Report date</label>
+    <input id="report-date-filter" type="text" class="report-date-filter__input" placeholder="YYYY-MM-DD"
+      autocomplete="off" [class.is-invalid]="isDateInvalid"
+      [ngModel]="dateFilter" (ngModelChange)="onDateInput($event)" (keydown.enter)="calendarOpen = false">
+    @if (dateFilter) {
+      <button type="button" class="report-date-filter__action report-date-filter__clear" aria-label="Clear date" title="Clear date"
+        (click)="clearDate()"><i class="bi bi-x"></i></button>
+    }
+    <button type="button" class="report-date-filter__action report-date-filter__toggle" aria-label="Open calendar" title="Open calendar"
+      [attr.aria-expanded]="calendarOpen" (click)="toggleCalendar()">📅</button>
+
+    @if (calendarOpen) {
+      <div class="report-calendar" role="dialog" aria-label="Choose date">
+        <div class="report-calendar__header">
+          <button type="button" class="report-calendar__nav" aria-label="Previous month" (click)="changeMonth(-1)"><i class="bi bi-chevron-left"></i></button>
+          <span class="report-calendar__title">{{ monthLabel }}</span>
+          <button type="button" class="report-calendar__nav" aria-label="Next month" (click)="changeMonth(1)"><i class="bi bi-chevron-right"></i></button>
+        </div>
+        <div class="report-calendar__grid">
+          @for (wd of weekdays; track wd) {
+            <span class="report-calendar__weekday">{{ wd }}</span>
+          }
+          @for (day of calendarDays; track day.iso) {
+            <button type="button" class="report-calendar__day"
+              [class.is-outside]="!day.inMonth" [class.is-today]="day.isToday" [class.is-selected]="day.iso === dateFilter"
+              [attr.aria-label]="day.iso" (click)="selectDay(day)">{{ day.date.getDate() }}</button>
+          }
+        </div>
+        <div class="report-calendar__footer">
+          <button type="button" class="link-button" (click)="selectToday()">Today</button>
+          <button type="button" class="link-button" (click)="clearDate()">Clear</button>
+        </div>
+      </div>
+    }
+  </div>
+</div>
+
+@if (isDateInvalid) {
+  <p class="reports-message reports-message--error">Enter a valid date in YYYY-MM-DD format.</p>
+}
+
+@if (reportError) {
+  <p class="reports-message reports-message--error" role="alert">{{ reportError }}</p>
+}
+@if (reportMessage) {
+  <p class="reports-message" role="status">{{ reportMessage }}</p>
+}
+@if (!hasSelectedGroup) {
+  <p class="reports-message" role="status">Select a group to start making the report.</p>
+} @else if (isEditingReport) {
+  <p class="reports-message">Editing report for {{ savedDate }}. Make changes in the panels, then select Update report.</p>
+}
+
+@if (chartError) {
+  <p class="reports-message reports-message--error" role="alert">{{ chartError }}</p>
+}
+
+<div class="reports-layout" [hidden]="!hasSelectedGroup">
+  <div class="reports-major-grid">
+    <section class="panel reports-section reports-section--major">
+      <div class="panel-header">
+        <h2>Training burndown chart</h2>
+        <button type="button" class="reports-chart-edit" aria-label="Edit report summary chart" title="Edit chart"
+          (click)="openChartEditor('summary')">
+          <i class="bi bi-file-earmark-bar-graph" aria-hidden="true"></i>
+        </button>
+      </div>
+      <div class="reports-chart">
+        <canvas #summaryChart role="img" aria-label="Five-point report summary chart: target bars and current status line"></canvas>
+      </div>
+    </section>
+
+    <section class="panel reports-section reports-section--major">
+      <div class="panel-header">
+        <h2>Deliverable burndown chart</h2>
+        <button type="button" class="reports-chart-edit" aria-label="Edit report details chart" title="Edit chart"
+          (click)="openChartEditor('details')">
+          <i class="bi bi-clipboard-data" aria-hidden="true"></i>
+        </button>
+      </div>
+      <div class="reports-chart">
+        <canvas #detailsChart role="img" aria-label="Five-point report details chart: target bars and current status line"></canvas>
+      </div>
+
+      <dialog #chartEditor class="reports-chart-dialog" aria-labelledby="chart-editor-title"
+        (cancel)="$event.preventDefault(); closeChartEditor()">
+        @if (chartDraft; as draft) {
+          <form #chartForm="ngForm" (ngSubmit)="saveChartSettings()">
+            <div class="modal-header">
+              <h2 id="chart-editor-title">Edit {{ editingChart === 'summary' ? 'report summary' : 'report details' }} chart</h2>
+              <button type="button" class="btn-close" aria-label="Close chart editor" (click)="closeChartEditor()"></button>
+            </div>
+            <div class="reports-chart-dialog__body">
+              <div class="reports-chart-axes">
+                <div>
+                  <label for="chart-x-title" class="form-label">X-axis title</label>
+                  <input id="chart-x-title" name="xTitle" class="form-control" [(ngModel)]="draft.xTitle">
+                </div>
+                <div>
+                  <label for="chart-y-title" class="form-label">Y-axis title</label>
+                  <input id="chart-y-title" name="yTitle" class="form-control" [(ngModel)]="draft.yTitle">
+                </div>
+                <div>
+                  <label for="chart-y-min" class="form-label">Y-axis minimum</label>
+                  <input id="chart-y-min" name="yMin" type="number" step="any" class="form-control" required [(ngModel)]="draft.yMin">
+                </div>
+                <div>
+                  <label for="chart-y-max" class="form-label">Y-axis maximum</label>
+                  <input id="chart-y-max" name="yMax" type="number" step="any" class="form-control" required [(ngModel)]="draft.yMax">
+                </div>
+                <div>
+                  <label for="chart-y-step" class="form-label">Y-axis tick interval</label>
+                  <input id="chart-y-step" name="yStep" type="number" step="any" class="form-control" required [(ngModel)]="draft.yStep">
+                </div>
+              </div>
+              <fieldset class="reports-chart-points">
+                <legend>Chart values</legend>
+                @for (point of draft.points; track $index; let i = $index) {
+                  <div class="reports-chart-point">
+                    <div>
+                      <label [for]="'chart-label-' + i" class="form-label">Point {{ i + 1 }}: X-axis label</label>
+                      <input [id]="'chart-label-' + i" [name]="'label-' + i" class="form-control" required [(ngModel)]="point.label">
+                    </div>
+                    <div>
+                      <label [for]="'chart-target-' + i" class="form-label">Target (bar)</label>
+                      <input [id]="'chart-target-' + i" [name]="'target-' + i" type="number" step="any"
+                        class="form-control" required [(ngModel)]="point.target">
+                    </div>
+                    <div>
+                      <label [for]="'chart-current-' + i" class="form-label">Current status (line)</label>
+                      <input [id]="'chart-current-' + i" [name]="'current-' + i" type="number" step="any"
+                        class="form-control" required [(ngModel)]="point.current">
+                    </div>
+                  </div>
+                }
+              </fieldset>
+              @if (chartFormError) {
+                <p class="reports-message--error" role="alert">{{ chartFormError }}</p>
+              }
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-secondary" (click)="closeChartEditor()">Cancel</button>
+              <button type="submit" class="btn btn-primary" [disabled]="chartForm.invalid">Save changes</button>
+            </div>
+          </form>
+        }
+      </dialog>
+    </section>
+  </div>
+
+  <div class="reports-sub-grid">
+    <section class="panel reports-section">
+      <div class="panel-header">
+        <h2>Attendance</h2>
+        <i class="bi bi-info-circle" aria-hidden="true"></i>
+      </div>
+      <form class="reports-attendance-form" [attr.aria-label]="isEditingReport ? 'Edit attendance' : 'Attendance'">
+        @for (row of attendance; track row.label) {
+          <div class="reports-attendance-row">
+            <label [for]="'report-attendance-' + row.label" class="form-label">{{ row.label }}</label>
+            <input [id]="'report-attendance-' + row.label" [name]="row.label" type="number" class="form-control" [(ngModel)]="row.count">
+            <input [name]="row.label + 'Eids'" type="text" class="form-control"
+              [attr.aria-label]="row.label + ' EIDs'" placeholder="EIDs here. Seperated by comma" [(ngModel)]="row.eids">
+          </div>
+        }
+      </form>
+    </section>
+
+    <section class="panel reports-section reports-onboarded">
+      <div class="panel-header">
+        <h2>Newly Onboarded <span aria-live="polite">({{ onboardedEntries.length }})</span></h2>
+        <i class="bi bi-info-circle" aria-hidden="true"></i>
+      </div>
+      <form class="reports-onboarded-form" [attr.aria-label]="isEditingReport ? 'Edit newly onboarded resources' : 'Newly onboarded resources'" (ngSubmit)="addOnboardedEntry()">
+        <label for="report-onboarded-entry" class="visually-hidden">Newly onboarded entry</label>
+        <div class="reports-onboarded-autocomplete">
+          <input id="report-onboarded-entry" name="onboardedEntry" type="text" class="form-control"
+            autocomplete="off" role="combobox" aria-autocomplete="list"
+            aria-controls="report-onboarded-eids"
+            [attr.aria-expanded]="onboardedSuggestionsOpen && onboardedSuggestions.length > 0"
+            [attr.aria-activedescendant]="onboardedSuggestionsOpen && activeOnboardedSuggestion >= 0 ? 'report-onboarded-option-' + activeOnboardedSuggestion : null"
+            (focus)="openOnboardedSuggestions()" (blur)="closeOnboardedSuggestions()"
+            (ngModelChange)="openOnboardedSuggestions()" (keydown)="onOnboardedKeydown($event)"
+            placeholder="Add newly onboarded entry" required [(ngModel)]="onboardedEntry">
+          @if (onboardedSuggestionsOpen && onboardedSuggestions.length) {
+            <ul id="report-onboarded-eids" class="reports-onboarded-suggestions" role="listbox" aria-label="Resource EIDs">
+              @for (resource of onboardedSuggestions; track resource.id; let i = $index) {
+                <li [id]="'report-onboarded-option-' + i" role="option"
+                  [attr.aria-selected]="activeOnboardedSuggestion === i"
+                  [class.is-active]="activeOnboardedSuggestion === i"
+                  (mousedown)="$event.preventDefault()" (click)="selectOnboardedSuggestion(resource.eid)">
+                  <span>{{ resource.eid }}</span>
+                  <small>{{ resource.name }}</small>
+                </li>
+              }
+            </ul>
+          }
+        </div>
+        <button type="submit" class="btn btn-primary" aria-label="Add a newly onboarded resource"
+          title="Add entry" [disabled]="!onboardedEntry.trim()">
+          <i class="bi bi-plus-lg" aria-hidden="true"></i>
+        </button>
+      </form>
+      <ul class="reports-onboarded-list" aria-label="Newly onboarded entries" tabindex="0">
+        @for (entry of onboardedEntries; track $index) {
+          <li>
+            <div class="reports-onboarded-item">
+              <span>{{ entry }}</span>
+              <button type="button" class="btn btn-outline-danger btn-sm" [attr.aria-label]="'Delete ' + entry"
+                title="Delete entry" (click)="onboardedEntries.splice($index, 1)">
+                <i class="bi bi-trash" aria-hidden="true"></i>
+              </button>
+            </div>
+          </li>
+        }
+      </ul>
+    </section>
+
+    <section class="panel reports-section reports-deployment">
+      <div class="panel-header">
+        <h2>Deployment Status</h2>
+        <i class="bi bi-info-circle" aria-hidden="true"></i>
+      </div>
+      <form class="reports-deployment-form" [attr.aria-label]="isEditingReport ? 'Edit deployment status' : 'Deployment status'" (ngSubmit)="addDeploymentEntry()">
+        <label for="report-deployment-entry" class="visually-hidden">Deployment status entry</label>
+        <textarea id="report-deployment-entry" name="deploymentEntry" class="form-control" rows="3"
+          placeholder="Add deployment status" required [(ngModel)]="deploymentEntry"></textarea>
+        <button type="submit" class="btn btn-primary" aria-label="Add deployment status"
+          title="Add entry" [disabled]="!deploymentEntry.trim()">
+          <i class="bi bi-plus-lg" aria-hidden="true"></i>
+        </button>
+      </form>
+      <ul class="reports-onboarded-list" aria-label="Deployment status entries" tabindex="0">
+        @for (entry of deploymentEntries; track $index) {
+          <li>
+            <div class="reports-onboarded-item">
+              <span class="reports-deployment-text">{{ entry }}</span>
+              <button type="button" class="btn btn-outline-danger btn-sm" [attr.aria-label]="'Delete ' + entry"
+                title="Delete entry" (click)="deploymentEntries.splice($index, 1)">
+                <i class="bi bi-trash" aria-hidden="true"></i>
+              </button>
+            </div>
+          </li>
+        }
+      </ul>
+    </section>
+  </div>
+</div>

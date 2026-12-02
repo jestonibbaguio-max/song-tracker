@@ -76,6 +76,8 @@
         (activeTabChange)="activeMockTab = $event; filterDropdownOpen = false"></app-mock-assessment>
     } @else if (activeView === 'reachout') {
       <app-reachout></app-reachout>
+    } @else if (activeView === 'reports') {
+      <app-reports></app-reports>
     } @else if (stubView) {
       <section class="page-header">
         <div>
