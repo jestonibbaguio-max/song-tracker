@@ -1,14 +1,14 @@
 <section class="page-header">
   <div>
     <h1>Reports</h1>
-    <p>Generate and review POC reports</p>
+    <p>Save and review POC reports</p>
   </div>
 </section>
 
 <div class="reports-submenu" role="toolbar" aria-label="Report actions">
-  <button type="button" class="btn btn-primary" [disabled]="generating || isDateInvalid" (click)="startReportGeneration()">
-    <i class="bi" [class.bi-play-fill]="!generating" [class.bi-hourglass-split]="generating"></i>
-    {{ generating ? 'Generating…' : 'Start report generation' }}
+  <button type="button" class="btn btn-primary" [disabled]="!hasSelectedGroup || isDateInvalid || !!editingChart || reportLoadFailed" (click)="saveReport()">
+    <i class="bi bi-save" aria-hidden="true"></i>
+    {{ isEditingReport ? 'Update report' : 'Save report' }}
   </button>
 
   <div class="report-date-filter">
@@ -51,15 +51,25 @@
 
 @if (isDateInvalid) {
   <p class="reports-message reports-message--error">Enter a valid date in YYYY-MM-DD format.</p>
-} @else if (lastGeneratedFor && !generating) {
-  <p class="reports-message">Report generation started for {{ lastGeneratedFor }}.</p>
+}
+
+@if (reportError) {
+  <p class="reports-message reports-message--error" role="alert">{{ reportError }}</p>
+}
+@if (reportMessage) {
+  <p class="reports-message" role="status">{{ reportMessage }}</p>
+}
+@if (!hasSelectedGroup) {
+  <p class="reports-message" role="status">Select a group to start making the report.</p>
+} @else if (isEditingReport) {
+  <p class="reports-message">Editing report for {{ savedDate }}. Make changes in the panels, then select Update report.</p>
 }
 
 @if (chartError) {
   <p class="reports-message reports-message--error" role="alert">{{ chartError }}</p>
 }
 
-<div class="reports-layout">
+<div class="reports-layout" [hidden]="!hasSelectedGroup">
   <div class="reports-major-grid">
     <section class="panel reports-section reports-section--major">
       <div class="panel-header">
@@ -158,13 +168,13 @@
         <h2>Attendance</h2>
         <i class="bi bi-info-circle" aria-hidden="true"></i>
       </div>
-      <form class="reports-attendance-form" aria-label="Attendance">
-        @for (label of ['WFH', 'RTO', 'NITC', 'VL', 'SL', 'EL']; track label) {
+      <form class="reports-attendance-form" [attr.aria-label]="isEditingReport ? 'Edit attendance' : 'Attendance'">
+        @for (row of attendance; track row.label) {
           <div class="reports-attendance-row">
-            <label [for]="'report-attendance-' + label" class="form-label">{{ label }}</label>
-            <input [id]="'report-attendance-' + label" [name]="label" type="number" class="form-control" ngModel>
-            <input [name]="label + 'Eids'" type="text" class="form-control"
-              [attr.aria-label]="label + ' EIDs'" placeholder="EIDs here. Seperated by comma" ngModel>
+            <label [for]="'report-attendance-' + row.label" class="form-label">{{ row.label }}</label>
+            <input [id]="'report-attendance-' + row.label" [name]="row.label" type="number" class="form-control" [(ngModel)]="row.count">
+            <input [name]="row.label + 'Eids'" type="text" class="form-control"
+              [attr.aria-label]="row.label + ' EIDs'" placeholder="EIDs here. Seperated by comma" [(ngModel)]="row.eids">
           </div>
         }
       </form>
@@ -175,7 +185,7 @@
         <h2>Newly Onboarded <span aria-live="polite">({{ onboardedEntries.length }})</span></h2>
         <i class="bi bi-info-circle" aria-hidden="true"></i>
       </div>
-      <form class="reports-onboarded-form" (ngSubmit)="addOnboardedEntry()">
+      <form class="reports-onboarded-form" [attr.aria-label]="isEditingReport ? 'Edit newly onboarded resources' : 'Newly onboarded resources'" (ngSubmit)="addOnboardedEntry()">
         <label for="report-onboarded-entry" class="visually-hidden">Newly onboarded entry</label>
         <div class="reports-onboarded-autocomplete">
           <input id="report-onboarded-entry" name="onboardedEntry" type="text" class="form-control"
@@ -225,7 +235,7 @@
         <h2>Deployment Status</h2>
         <i class="bi bi-info-circle" aria-hidden="true"></i>
       </div>
-      <form class="reports-deployment-form" (ngSubmit)="addDeploymentEntry()">
+      <form class="reports-deployment-form" [attr.aria-label]="isEditingReport ? 'Edit deployment status' : 'Deployment status'" (ngSubmit)="addDeploymentEntry()">
         <label for="report-deployment-entry" class="visually-hidden">Deployment status entry</label>
         <textarea id="report-deployment-entry" name="deploymentEntry" class="form-control" rows="3"
           placeholder="Add deployment status" required [(ngModel)]="deploymentEntry"></textarea>

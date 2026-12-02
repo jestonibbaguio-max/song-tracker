@@ -60,6 +60,22 @@ divided by total conducted (including assessments awaiting results), rounded to 
 decimal places; both rates are 0% when none have been conducted. These counts and
 rates are read-only in the edit dialog.
 
+### Reports
+
+Select a specific sidebar group to show the report panels; All Groups hides them.
+Save report stores attendance counts and EIDs, newly onboarded and deployment
+entries (including unsubmitted input), and both burndown chart settings in browser
+localStorage under `reports:<group>:<YYYY-MM-DD>`. New reports use the selected
+date, or today's local date when the date field is empty, with one report per group per day.
+
+After saving, the panels enter editing mode and the button becomes Update report.
+The date field/calendar loads the selected group's saved report for that day.
+Clearing the date loads today's report. Updates retain the original report date
+and replace that report. Select a previous date to update its existing report,
+or fill in the empty panels and select Save report to add a report for that date.
+Switching group or search date discards unsaved panel changes. Reports stay in
+this browser only, are not sent to the API, and are lost if browser storage is cleared.
+
 ---
 
 ## Tech Stack

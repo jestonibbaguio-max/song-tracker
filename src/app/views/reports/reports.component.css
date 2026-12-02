@@ -125,6 +125,10 @@
   margin: 1.5rem;
 }
 
+.reports-layout[hidden] {
+  display: none;
+}
+
 .reports-major-grid,
 .reports-sub-grid {
   display: grid;

@@ -1,4 +1,4 @@
-import { AfterViewInit, Component, ElementRef, HostListener, OnDestroy, ViewChild } from '@angular/core';
+import { AfterViewInit, Component, DoCheck, ElementRef, HostListener, OnDestroy, ViewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import type { Chart, ChartConfiguration } from 'chart.js';
 import { SharedDataService } from '../../services/shared-data.service';
@@ -35,6 +35,56 @@ interface ChartDraft extends Omit<ReportChartSettings, 'yMin' | 'yMax' | 'yStep'
   points: { label: string; target: number | null; current: number | null }[];
 }
 
+const ATTENDANCE_LABELS = ['WFH', 'RTO', 'NITC', 'VL', 'SL', 'EL'] as const;
+
+interface ReportAttendance {
+  label: typeof ATTENDANCE_LABELS[number];
+  count: number | null;
+  eids: string;
+}
+
+interface SavedReport {
+  group: string;
+  date: string;
+  attendance: ReportAttendance[];
+  onboardedEntry: string;
+  onboardedEntries: string[];
+  deploymentEntry: string;
+  deploymentEntries: string[];
+  charts: Record<ReportChart, ReportChartSettings>;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isChartSettings(value: unknown): value is ReportChartSettings {
+  if (!isRecord(value) || typeof value['xTitle'] !== 'string' || typeof value['yTitle'] !== 'string') return false;
+  const min = value['yMin'], max = value['yMax'], step = value['yStep'];
+  return typeof min === 'number' && Number.isFinite(min) &&
+    typeof max === 'number' && Number.isFinite(max) && max > min &&
+    typeof step === 'number' && Number.isFinite(step) && step > 0 &&
+    step <= max - min && (max - min) / step <= 100 &&
+    Array.isArray(value['points']) && value['points'].length === 5 &&
+    value['points'].every((point: unknown) => isRecord(point) &&
+      typeof point['label'] === 'string' && !!point['label'].trim() &&
+      typeof point['target'] === 'number' && Number.isFinite(point['target']) && point['target'] >= min && point['target'] <= max &&
+      typeof point['current'] === 'number' && Number.isFinite(point['current']) && point['current'] >= min && point['current'] <= max);
+}
+
+function isSavedReport(value: unknown): value is SavedReport {
+  return isRecord(value) && typeof value['group'] === 'string' &&
+    typeof value['date'] === 'string' && !!parseIso(value['date']) &&
+    Array.isArray(value['attendance']) && value['attendance'].length === ATTENDANCE_LABELS.length &&
+    value['attendance'].every((row: unknown, index: number) => isRecord(row) &&
+      row['label'] === ATTENDANCE_LABELS[index] && typeof row['eids'] === 'string' &&
+      (row['count'] === null || (typeof row['count'] === 'number' && Number.isFinite(row['count'])))) &&
+    typeof value['onboardedEntry'] === 'string' && typeof value['deploymentEntry'] === 'string' &&
+    Array.isArray(value['onboardedEntries']) && value['onboardedEntries'].every((entry: unknown) => typeof entry === 'string') &&
+    Array.isArray(value['deploymentEntries']) && value['deploymentEntries'].every((entry: unknown) => typeof entry === 'string') &&
+    isRecord(value['charts']) && isChartSettings(value['charts']['summary']) && isChartSettings(value['charts']['details']);
+}
+
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 function toIso(date: Date): string {
@@ -60,7 +110,7 @@ function parseIso(value: string): Date | null {
   templateUrl: './reports.component.html',
   styleUrl: './reports.component.css'
 })
-export class ReportsComponent implements AfterViewInit, OnDestroy {
+export class ReportsComponent implements AfterViewInit, DoCheck, OnDestroy {
   readonly weekdays = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 
   @ViewChild('summaryChart') private summaryChartElement!: ElementRef<HTMLCanvasElement>;
@@ -71,8 +121,11 @@ export class ReportsComponent implements AfterViewInit, OnDestroy {
   calendarOpen = false;
   viewYear: number;
   viewMonth: number;
-  generating = false;
-  lastGeneratedFor = '';
+  savedDate = '';
+  reportError = '';
+  reportMessage = '';
+  reportLoadFailed = false;
+  attendance: ReportAttendance[] = this.emptyAttendance();
   chartError = '';
   editingChart: ReportChart | null = null;
   chartDraft: ChartDraft | null = null;
@@ -155,6 +208,15 @@ export class ReportsComponent implements AfterViewInit, OnDestroy {
   private summaryChart?: ComboChart;
   private detailsChart?: ComboChart;
   private destroyed = false;
+  private lastGroup: string | null = null;
+
+  get hasSelectedGroup(): boolean {
+    return !!this.sharedData.attendanceGroup;
+  }
+
+  get isEditingReport(): boolean {
+    return !!this.savedDate;
+  }
 
   constructor(private readonly host: ElementRef<HTMLElement>, public readonly sharedData: SharedDataService) {
     const today = new Date();
@@ -164,6 +226,13 @@ export class ReportsComponent implements AfterViewInit, OnDestroy {
 
   ngAfterViewInit(): void {
     void this.initializeCharts();
+  }
+
+  ngDoCheck(): void {
+    if (this.lastGroup !== this.sharedData.attendanceGroup) {
+      this.lastGroup = this.sharedData.attendanceGroup;
+      this.loadReport();
+    }
   }
 
   ngOnDestroy(): void {
@@ -194,6 +263,7 @@ export class ReportsComponent implements AfterViewInit, OnDestroy {
     this.dateFilter = value;
     const parsed = parseIso(value);
     if (parsed) this.showMonthOf(parsed);
+    if (!this.isDateInvalid) this.loadReport();
   }
 
   toggleCalendar(): void {
@@ -210,6 +280,7 @@ export class ReportsComponent implements AfterViewInit, OnDestroy {
     this.dateFilter = day.iso;
     this.showMonthOf(day.date);
     this.calendarOpen = false;
+    this.loadReport();
   }
 
   selectToday(): void {
@@ -220,14 +291,102 @@ export class ReportsComponent implements AfterViewInit, OnDestroy {
   clearDate(): void {
     this.dateFilter = '';
     this.calendarOpen = false;
+    this.loadReport();
   }
 
-  startReportGeneration(): void {
-    if (this.isDateInvalid) return;
-    this.generating = true;
-    this.lastGeneratedFor = this.dateFilter || toIso(new Date());
-    // Placeholder until a report generation API exists
-    setTimeout(() => (this.generating = false), 800);
+  saveReport(): void {
+    if (this.reportLoadFailed) return;
+    this.reportError = '';
+    this.reportMessage = '';
+    if (!this.hasSelectedGroup || this.isDateInvalid || this.editingChart) {
+      this.reportError = 'Select a group and a valid date, and finish editing the chart before saving.';
+      return;
+    }
+    const date = this.savedDate || this.dateFilter.trim() || toIso(new Date());
+    const report: SavedReport = {
+      group: this.sharedData.attendanceGroup, date,
+      attendance: this.attendance,
+      onboardedEntry: this.onboardedEntry, onboardedEntries: this.onboardedEntries,
+      deploymentEntry: this.deploymentEntry, deploymentEntries: this.deploymentEntries,
+      charts: this.chartSettings
+    };
+    try {
+      if (!this.isEditingReport && localStorage.getItem(this.storageKey(report.group, date)) !== null) {
+        this.reportError = `A report already exists for ${date}. Select that date again to load and edit it instead.`;
+        return;
+      }
+      localStorage.setItem(this.storageKey(report.group, date), JSON.stringify(report));
+      const action = this.isEditingReport ? 'updated' : 'saved';
+      this.savedDate = date;
+      this.dateFilter = date;
+      const parsed = parseIso(date);
+      if (parsed) this.showMonthOf(parsed);
+      this.reportMessage = `Report ${action} for ${date}.`;
+    } catch (error) {
+      console.error('Unable to save report.', error);
+      this.reportError = 'Unable to save report to local storage. Your changes have not been saved.';
+    }
+  }
+
+  private storageKey(group: string, date: string): string {
+    return `reports:${group}:${date}`;
+  }
+
+  private emptyAttendance(): ReportAttendance[] {
+    return ATTENDANCE_LABELS.map(label => ({ label, count: null, eids: '' }));
+  }
+
+  private loadReport(): void {
+    if (this.editingChart) this.closeChartEditor();
+    this.closeOnboardedSuggestions();
+    this.savedDate = '';
+    this.reportError = '';
+    this.reportMessage = '';
+    this.reportLoadFailed = false;
+    this.attendance = this.emptyAttendance();
+    this.onboardedEntry = '';
+    this.onboardedEntries = [];
+    this.deploymentEntry = '';
+    this.deploymentEntries = [];
+    this.chartSettings.summary = this.initialChartSettings([30,25,20,15,10], [26,21,16,12,8]);
+    this.chartSettings.details = this.initialChartSettings([24,20,16,12,8], [22,17,14,10,6]);
+    if (this.hasSelectedGroup && !this.isDateInvalid) {
+      const group = this.sharedData.attendanceGroup;
+      const date = this.dateFilter.trim() || toIso(new Date());
+      try {
+        const raw = localStorage.getItem(this.storageKey(group, date));
+        if (raw !== null) {
+          const report: unknown = JSON.parse(raw);
+          if (!isSavedReport(report) || report.group !== group || report.date !== date) {
+            throw new Error('Invalid saved report data.');
+          }
+          this.savedDate = report.date;
+          this.attendance = report.attendance;
+          this.onboardedEntry = report.onboardedEntry;
+          this.onboardedEntries = report.onboardedEntries;
+          this.deploymentEntry = report.deploymentEntry;
+          this.deploymentEntries = report.deploymentEntries;
+          this.chartSettings.summary = report.charts.summary;
+          this.chartSettings.details = report.charts.details;
+        } else if (this.dateFilter) {
+          this.reportMessage = `No saved report found for ${date}. Fill in the panels and select Save report to add a report for this date.`;
+        }
+      } catch (error) {
+        console.error('Unable to load saved report.', error);
+        this.reportLoadFailed = true;
+        this.reportError = 'Unable to load the saved report. Stored data has not been changed.';
+      }
+    }
+    this.refreshChart(this.summaryChart, this.chartSettings.summary);
+    this.refreshChart(this.detailsChart, this.chartSettings.details);
+  }
+
+  private refreshChart(chart: ComboChart | undefined, settings: ReportChartSettings): void {
+    if (!chart) return;
+    const config = this.chartConfig(settings);
+    chart.data = config.data;
+    chart.options = config.options;
+    chart.update();
   }
 
   @HostListener('document:click', ['$event'])
